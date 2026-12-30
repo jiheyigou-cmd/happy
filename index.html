@@ -1,0 +1,2556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>双色配色检测器</title>
+  <style>
+    :root {
+      --ui-bg: #f3f4f6;
+      --ui-surface: #ffffff;
+      --ui-surface-alt: #f9fafb;
+      --ui-border: #e5e7eb;
+      --ui-border-strong: #d1d5db;
+      --ui-text: #111827;
+      --ui-text-secondary: #4b5563;
+      --ui-text-muted: #6b7280;
+      --ui-radius: 14px;
+      --ui-radius-sm: 9px;
+      --ui-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.03);
+      --ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+      --ui-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+      /* 用户选中的双色（由 JS 实时更新） */
+      --pair-bg: #1e293b;
+      --pair-accent: #f59e0b;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--ui-bg);
+      color: var(--ui-text);
+      font-family: var(--ui-font);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+
+    /* 顶部标题栏：保持纯粹中性灰白 */
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px 16px;
+      margin-bottom: 16px;
+    }
+
+    .header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ui-text);
+    }
+
+    .header p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ui-text-muted);
+    }
+
+    /* 通用面板卡片 */
+    .panel {
+      background: var(--ui-surface);
+      border: 1px solid var(--ui-border);
+      border-radius: var(--ui-radius);
+      box-shadow: var(--ui-shadow);
+      padding: 18px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ui-text);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .panel-subtitle {
+      font-size: 12px;
+      color: var(--ui-text-muted);
+    }
+
+    /* 1. 颜色输入区 */
+    .controls-panel {
+      margin-bottom: 16px;
+    }
+
+    .controls-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .color-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .color-field-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ui-text-secondary);
+    }
+
+    .color-meta {
+      font-family: var(--ui-mono);
+      font-weight: 400;
+      font-size: 11px;
+      color: var(--ui-text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .color-input-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px 6px 6px;
+      background: var(--ui-surface-alt);
+      border: 1px solid var(--ui-border-strong);
+      border-radius: var(--ui-radius-sm);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .color-input-group:focus-within {
+      border-color: #6b7280;
+      box-shadow: 0 0 0 3px rgba(107, 114, 128, 0.14);
+      background: #fff;
+    }
+
+    .color-input-group.is-invalid {
+      border-color: #6b7280;
+      border-style: dashed;
+      background: #f3f4f6;
+    }
+
+    .swatch-picker {
+      position: relative;
+      width: 42px;
+      height: 34px;
+      flex-shrink: 0;
+      border-radius: 6px;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      overflow: hidden;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .swatch-picker input[type="color"] {
+      position: absolute;
+      inset: -6px;
+      width: calc(100% + 12px);
+      height: calc(100% + 12px);
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      background: transparent;
+    }
+
+    .hex-input {
+      width: 100%;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      font-family: var(--ui-mono);
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ui-text);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .hex-hint {
+      font-size: 11px;
+      color: var(--ui-text-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+      display: none;
+    }
+
+    .color-input-group.is-invalid .hex-hint {
+      display: inline;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--ui-border-strong);
+      background: var(--ui-surface);
+      color: var(--ui-text);
+      font-family: var(--ui-font);
+      font-size: 13px;
+      font-weight: 500;
+      height: 48px;
+      padding: 0 14px;
+      border-radius: var(--ui-radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+    }
+
+    .btn:hover {
+      background: var(--ui-surface-alt);
+      border-color: #9ca3af;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-swap {
+      align-self: end;
+      width: 48px;
+      padding: 0;
+    }
+
+    .btn-primary-neutral {
+      align-self: end;
+      background: #1f2937;
+      border-color: #1f2937;
+      color: #ffffff;
+    }
+
+    .btn-primary-neutral:hover {
+      background: #111827;
+      border-color: #111827;
+    }
+
+    .presets-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--ui-border);
+    }
+
+    .presets-label {
+      font-size: 12px;
+      color: var(--ui-text-muted);
+      margin-right: 2px;
+    }
+
+    .preset-chip {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px 4px 6px;
+      border: 1px solid var(--ui-border);
+      border-radius: 999px;
+      background: var(--ui-surface-alt);
+      color: var(--ui-text-secondary);
+      font-family: var(--ui-font);
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .preset-chip:hover {
+      border-color: #9ca3af;
+      background: #fff;
+      color: var(--ui-text);
+    }
+
+    .preset-dots {
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .preset-dots span {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 0, 0, 0.15);
+    }
+
+    .preset-dots span + span {
+      margin-left: -4px;
+    }
+
+    /* 主网格 */
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    /* 2. 真实场景预览区 */
+    .preview-stage {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 18px;
+      border-radius: 12px;
+      border: 1px solid var(--ui-border);
+      background-color: var(--pair-bg);
+      color: var(--pair-accent);
+      transition: background-color 0.18s ease, color 0.18s ease;
+    }
+
+    .preview-block-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ui-text-muted);
+      letter-spacing: 0.02em;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* 场景 A：真实 UI 卡片 */
+    .demo-card {
+      background: var(--pair-bg);
+      color: var(--pair-accent);
+      border: 1.5px solid var(--pair-accent);
+      border-radius: 12px;
+      padding: 20px;
+      transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+    }
+
+    .demo-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .demo-card-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .demo-icon-box {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      border: 1.5px solid var(--pair-accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--pair-accent);
+    }
+
+    .demo-card-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--pair-accent);
+      line-height: 1.25;
+    }
+
+    .demo-card-sub {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--pair-accent);
+      opacity: 0.85;
+    }
+
+    .demo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--pair-accent);
+      color: var(--pair-bg);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .demo-card-desc {
+      margin: 0 0 16px;
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--pair-accent);
+    }
+
+    .demo-progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--pair-accent);
+      margin-bottom: 6px;
+    }
+
+    .demo-progress-track {
+      position: relative;
+      height: 9px;
+      border-radius: 999px;
+      border: 1.5px solid var(--pair-accent);
+      overflow: hidden;
+      background: transparent;
+      margin-bottom: 18px;
+    }
+
+    .demo-progress-fill {
+      height: 100%;
+      width: 68%;
+      background: var(--pair-accent);
+      border-radius: 999px;
+    }
+
+    .demo-card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .demo-stats {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--pair-accent);
+    }
+
+    .demo-stats span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .demo-btn-solid {
+      appearance: none;
+      border: 1.5px solid var(--pair-accent);
+      background: var(--pair-accent);
+      color: var(--pair-bg);
+      font-family: var(--ui-font);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 8px;
+      cursor: default;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* 场景 B：正文排版模拟 */
+    .demo-type {
+      background: var(--pair-bg);
+      color: var(--pair-accent);
+      border-radius: 10px;
+      padding: 6px 2px;
+    }
+
+    .demo-type h3 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      font-weight: 800;
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .demo-type p.body-regular {
+      margin: 0 0 8px;
+      font-size: 14px;
+      line-height: 1.75;
+    }
+
+    .demo-type p.body-small {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    /* 场景 C：线条与边框对比 */
+    .demo-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-top: 4px;
+    }
+
+    .demo-divider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .demo-line {
+      height: 0;
+      border: 0;
+      margin: 0;
+      width: 100%;
+    }
+
+    .demo-line-1 {
+      border-top: 1px solid var(--pair-accent);
+    }
+
+    .demo-line-2 {
+      border-top: 2px solid var(--pair-accent);
+    }
+
+    .demo-line-dashed {
+      border-top: 1.5px dashed var(--pair-accent);
+    }
+
+    .demo-outline-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .demo-btn-outline {
+      appearance: none;
+      background: transparent;
+      border: 1.5px solid var(--pair-accent);
+      color: var(--pair-accent);
+      font-family: var(--ui-font);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 8px;
+      cursor: default;
+    }
+
+    .demo-tag-outline {
+      display: inline-flex;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--pair-accent);
+      color: var(--pair-accent);
+    }
+
+    .demo-input-mock {
+      flex: 1;
+      min-width: 150px;
+      font-size: 12px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1.5px solid var(--pair-accent);
+      color: var(--pair-accent);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .preview-note {
+      margin: 10px 0 0;
+      font-size: 12px;
+      color: var(--ui-text-muted);
+    }
+
+    /* 3. 量化检测结果 */
+    .ratio-hero {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px;
+      background: var(--ui-surface-alt);
+      border: 1px solid var(--ui-border);
+      border-radius: 10px;
+      margin-bottom: 14px;
+    }
+
+    .ratio-number-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .ratio-label {
+      font-size: 12px;
+      color: var(--ui-text-muted);
+    }
+
+    .ratio-value {
+      font-family: var(--ui-mono);
+      font-size: 32px;
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      color: var(--ui-text);
+    }
+
+    .verdict-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--ui-border-strong);
+      background: #fff;
+      color: var(--ui-text);
+      text-align: center;
+      line-height: 1.3;
+    }
+
+    .verdict-chip.tone-good {
+      background: #f3f4f6;
+      border-color: #374151;
+      color: #111827;
+    }
+
+    .verdict-chip.tone-warn {
+      background: #ffffff;
+      border-color: #6b7280;
+      border-style: dashed;
+      color: #1f2937;
+    }
+
+    .verdict-chip.tone-bad {
+      background: #1f2937;
+      border-color: #1f2937;
+      color: #ffffff;
+    }
+
+    /* 对比度标尺 */
+    .scale-wrap {
+      margin-bottom: 14px;
+    }
+
+    .scale-track {
+      position: relative;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #e5e7eb 0%, #d1d5db 35%, #9ca3af 65%, #374151 100%);
+      overflow: visible;
+    }
+
+    .scale-notch {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 1.5px;
+      background: rgba(255, 255, 255, 0.85);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+
+    .scale-marker {
+      position: absolute;
+      top: 50%;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #111827;
+      border: 2.5px solid #fff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+      transform: translate(-50%, -50%);
+      transition: left 0.2s ease;
+    }
+
+    .scale-ticks {
+      position: relative;
+      height: 18px;
+      margin-top: 4px;
+      font-family: var(--ui-mono);
+      font-size: 10px;
+      color: var(--ui-text-muted);
+    }
+
+    .scale-ticks span {
+      position: absolute;
+      transform: translateX(-50%);
+      white-space: nowrap;
+    }
+
+    /* WCAG 评级网格 */
+    .wcag-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .wcag-card {
+      padding: 10px 8px;
+      border: 1px solid var(--ui-border);
+      border-radius: 9px;
+      background: var(--ui-surface-alt);
+      text-align: center;
+    }
+
+    .wcag-card-title {
+      font-size: 11px;
+      color: var(--ui-text-muted);
+      margin-bottom: 4px;
+    }
+
+    .wcag-grade {
+      display: inline-block;
+      font-family: var(--ui-mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--ui-border-strong);
+      background: #fff;
+      color: var(--ui-text);
+    }
+
+    .wcag-grade.pass-aaa {
+      background: #111827;
+      border-color: #111827;
+      color: #ffffff;
+    }
+
+    .wcag-grade.pass-aa {
+      background: #e5e7eb;
+      border-color: #6b7280;
+      color: #111827;
+    }
+
+    .wcag-grade.fail {
+      background: #ffffff;
+      border-color: #9ca3af;
+      border-style: dashed;
+      color: #4b5563;
+    }
+
+    .wcag-req {
+      font-size: 10px;
+      color: var(--ui-text-muted);
+      margin-top: 4px;
+    }
+
+    /* 视觉舒适度诊断 */
+    .diagnosis-box {
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--ui-border);
+      background: var(--ui-surface-alt);
+    }
+
+    .diagnosis-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .diagnosis-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ui-text);
+    }
+
+    .diagnosis-score {
+      font-family: var(--ui-mono);
+      font-size: 12px;
+      color: var(--ui-text-secondary);
+      white-space: nowrap;
+    }
+
+    .diagnosis-summary {
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: var(--ui-text-secondary);
+      line-height: 1.55;
+    }
+
+    .diagnosis-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .metric-pill {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid var(--ui-border);
+      color: var(--ui-text-secondary);
+      font-family: var(--ui-mono);
+    }
+
+    .warning-list {
+      margin: 10px 0 0;
+      padding: 0 0 0 18px;
+      font-size: 12px;
+      color: var(--ui-text-secondary);
+      line-height: 1.6;
+    }
+
+    .warning-list li + li {
+      margin-top: 3px;
+    }
+
+    /* 4. 一键优化建议 */
+    .suggestions-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .suggestion-card {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      padding: 10px;
+      border: 1px solid var(--ui-border);
+      border-radius: 10px;
+      background: var(--ui-surface-alt);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-family: var(--ui-font);
+      transition: border-color 0.15s ease, transform 0.08s ease, background 0.15s ease;
+    }
+
+    .suggestion-card:hover {
+      border-color: #4b5563;
+      background: #fff;
+      transform: translateY(-1px);
+    }
+
+    .suggestion-card:active {
+      transform: translateY(0);
+    }
+
+    .suggestion-swatch {
+      height: 46px;
+      border-radius: 7px;
+      border: 1px solid rgba(0, 0, 0, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      font-weight: 700;
+    }
+
+    .suggestion-aa {
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+
+    .suggestion-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+    }
+
+    .suggestion-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ui-text);
+      line-height: 1.3;
+    }
+
+    .suggestion-meta {
+      font-family: var(--ui-mono);
+      font-size: 11px;
+      color: var(--ui-text-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .suggestion-desc {
+      font-size: 11px;
+      color: var(--ui-text-muted);
+      line-height: 1.4;
+    }
+
+    /* 5. 色彩关系与色相环 SVG */
+    .harmony-layout {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .wheel-wrap {
+      width: 184px;
+      height: 184px;
+      flex-shrink: 0;
+    }
+
+    .wheel-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .harmony-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .harmony-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--ui-border-strong);
+      background: var(--ui-surface-alt);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ui-text);
+      margin-bottom: 8px;
+    }
+
+    .harmony-angle {
+      font-family: var(--ui-mono);
+      font-size: 12px;
+      color: var(--ui-text-muted);
+      margin-bottom: 6px;
+    }
+
+    .harmony-desc {
+      margin: 0 0 12px;
+      font-size: 13px;
+      color: var(--ui-text-secondary);
+      line-height: 1.6;
+    }
+
+    .wheel-legend {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--ui-text-secondary);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .legend-marker {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1.5px #374151;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .legend-marker-accent {
+      box-shadow: 0 0 0 1.5px #111827;
+      border-style: solid;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%) translateY(16px);
+      background: #111827;
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 50;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* 响应式适配 */
+    @media (max-width: 960px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .controls-row {
+        grid-template-columns: 1fr auto 1fr;
+      }
+
+      .btn-primary-neutral {
+        grid-column: 1 / -1;
+        width: 100%;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .app {
+        padding: 14px 12px 32px;
+      }
+
+      .panel {
+        padding: 14px;
+      }
+
+      .controls-row {
+        grid-template-columns: 1fr;
+      }
+
+      .btn-swap {
+        width: 100%;
+        height: 40px;
+      }
+
+      .btn-swap .swap-label {
+        display: inline;
+      }
+
+      .preview-stage {
+        padding: 12px;
+      }
+
+      .demo-card {
+        padding: 15px;
+      }
+
+      .demo-type h3 {
+        font-size: 22px;
+      }
+
+      .suggestions-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .harmony-layout {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+      }
+
+      .wheel-legend {
+        align-items: center;
+      }
+
+      .wcag-grid {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+
+      .ratio-value {
+        font-size: 26px;
+      }
+    }
+
+    @media (min-width: 601px) {
+      .btn-swap .swap-label {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <h1>双色配色检测器</h1>
+      <p>实时预览真实 UI 场景 · WCAG 对比度 · 排斥预警 · 色相环分析（纯中性界面，避免干扰色感）</p>
+    </header>
+
+    <!-- 1. 颜色输入区 -->
+    <section class="panel controls-panel" aria-label="颜色输入区">
+      <div class="controls-row">
+        <div class="color-field">
+          <label class="color-field-label" for="bg-hex">
+            <span>底色（Background）</span>
+            <span class="color-meta" id="bg-meta">HSL —</span>
+          </label>
+          <div class="color-input-group" id="bg-group">
+            <label class="swatch-picker" aria-label="选择底色">
+              <input type="color" id="bg-picker" value="#1e293b" />
+            </label>
+            <input
+              type="text"
+              class="hex-input"
+              id="bg-hex"
+              value="#1E293B"
+              maxlength="7"
+              spellcheck="false"
+              autocomplete="off"
+              aria-label="底色 HEX 色值"
+            />
+            <span class="hex-hint">格式错误</span>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-swap" id="swap-btn" title="一键互换底色与点缀色" aria-label="一键互换底色与点缀色">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 16V4m0 0L3 8m4-4l4 4" />
+            <path d="M17 8v12m0 0l4-4m-4 4l-4-4" />
+          </svg>
+          <span class="swap-label">互换底色与点缀色</span>
+        </button>
+
+        <div class="color-field">
+          <label class="color-field-label" for="accent-hex">
+            <span>点缀色（Accent）</span>
+            <span class="color-meta" id="accent-meta">HSL —</span>
+          </label>
+          <div class="color-input-group" id="accent-group">
+            <label class="swatch-picker" aria-label="选择点缀色">
+              <input type="color" id="accent-picker" value="#f59e0b" />
+            </label>
+            <input
+              type="text"
+              class="hex-input"
+              id="accent-hex"
+              value="#F59E0B"
+              maxlength="7"
+              spellcheck="false"
+              autocomplete="off"
+              aria-label="点缀色 HEX 色值"
+            />
+            <span class="hex-hint">格式错误</span>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary-neutral" id="random-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="16 3 21 3 21 8"></polyline>
+            <line x1="4" y1="20" x2="21" y2="3"></line>
+            <polyline points="21 16 21 21 16 21"></polyline>
+            <line x1="15" y1="15" x2="21" y2="21"></line>
+            <line x1="4" y1="4" x2="9" y2="9"></line>
+          </svg>
+          随机和谐组合
+        </button>
+      </div>
+
+      <div class="presets-bar" aria-label="示例组合">
+        <span class="presets-label">快速体验：</span>
+        <button type="button" class="preset-chip" data-bg="#1E293B" data-accent="#F59E0B">
+          <span class="preset-dots"><span style="background:#1E293B"></span><span style="background:#F59E0B"></span></span>
+          深蓝 · 琥珀
+        </button>
+        <button type="button" class="preset-chip" data-bg="#F7F5F0" data-accent="#1B4D3E">
+          <span class="preset-dots"><span style="background:#F7F5F0"></span><span style="background:#1B4D3E"></span></span>
+          米白 · 墨绿
+        </button>
+        <button type="button" class="preset-chip" data-bg="#EF4444" data-accent="#22C55E">
+          <span class="preset-dots"><span style="background:#EF4444"></span><span style="background:#22C55E"></span></span>
+          纯红 · 纯绿（相斥）
+        </button>
+        <button type="button" class="preset-chip" data-bg="#FACC15" data-accent="#A855F7">
+          <span class="preset-dots"><span style="background:#FACC15"></span><span style="background:#A855F7"></span></span>
+          荧光黄 · 亮紫（刺眼）
+        </button>
+        <button type="button" class="preset-chip" data-bg="#CBD5E1" data-accent="#93C5FD">
+          <span class="preset-dots"><span style="background:#CBD5E1"></span><span style="background:#93C5FD"></span></span>
+          浅灰 · 淡蓝（发糊）
+        </button>
+      </div>
+    </section>
+
+    <div class="main-grid">
+      <!-- 2. 真实场景预览区（核心） -->
+      <section class="panel" aria-label="真实场景预览区">
+        <div class="panel-header">
+          <h2 class="panel-title">真实场景预览</h2>
+          <span class="panel-subtitle">仅使用当前底色与点缀色实时渲染</span>
+        </div>
+
+        <div class="preview-block-label">
+          <span>① 卡片组件（背景 / 标题 / 标签 / 图标 / 进度条 / 实心按钮）</span>
+        </div>
+        <div class="preview-stage">
+          <article class="demo-card">
+            <div class="demo-card-top">
+              <div class="demo-card-title-wrap">
+                <span class="demo-icon-box" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path>
+                  </svg>
+                </span>
+                <div>
+                  <h3 class="demo-card-title">季度设计规范更新</h3>
+                  <p class="demo-card-sub">UI 组件库 · 第 4 阶段</p>
+                </div>
+              </div>
+              <span class="demo-badge">进行中</span>
+            </div>
+
+            <p class="demo-card-desc">
+              这张卡片同时测试点缀色作为标题文字、图标描边、标签底色、进度条以及主按钮的观感。你可以直观感受长时间盯着看是否轻松耐看。
+            </p>
+
+            <div class="demo-progress-meta">
+              <span>当前完成度</span>
+              <span>68%</span>
+            </div>
+            <div class="demo-progress-track" role="progressbar" aria-valuenow="68" aria-valuemin="0" aria-valuemax="100">
+              <div class="demo-progress-fill"></div>
+            </div>
+
+            <div class="demo-card-actions">
+              <div class="demo-stats">
+                <span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <polyline points="12 6 12 12 16 14"></polyline>
+                  </svg>
+                  剩 3 天
+                </span>
+                <span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                  </svg>
+                  12 条讨论
+                </span>
+              </div>
+              <button type="button" class="demo-btn-solid" tabindex="-1">
+                立即查看
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                  <polyline points="12 5 19 12 12 19"></polyline>
+                </svg>
+              </button>
+            </div>
+          </article>
+
+          <!-- ② 正文排版模拟 -->
+          <div class="demo-type">
+            <h3>大标题：清晰的层级是好配色的起点</h3>
+            <p class="body-regular">
+              正文模拟（14px）：好的双色搭配不仅第一眼好看，更重要的是阅读两三行小字时依然轻松不累眼。如果边缘发毛、晃眼或者字体发虚，说明对比度或饱和度需要调整。
+            </p>
+            <p class="body-small">
+              辅助说明（12px）：发布于 2026 年 · 配色规范检测样本 0123456789 / Aa Bb Cc
+            </p>
+          </div>
+
+          <!-- ③ 线条与边框对比 -->
+          <div class="demo-lines">
+            <div class="demo-divider-row">
+              <hr class="demo-line demo-line-1" />
+              <hr class="demo-line demo-line-dashed" />
+              <hr class="demo-line demo-line-2" />
+            </div>
+            <div class="demo-outline-row">
+              <button type="button" class="demo-btn-outline" tabindex="-1">描边按钮</button>
+              <span class="demo-tag-outline">描边标签</span>
+              <div class="demo-input-mock">
+                <span>输入框边框预览…</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="preview-note">
+          注：以上实心标签、主按钮使用“点缀色作底 + 底色作字”，与卡片正文互为镜像，对比度完全一致。
+        </p>
+      </section>
+
+      <!-- 右侧：量化检测 + 优化建议 + 色相环 -->
+      <div class="stack">
+        <!-- 3. 和谐度与排斥度量化检测 -->
+        <section class="panel" aria-label="和谐度与排斥度量化检测">
+          <div class="panel-header">
+            <h2 class="panel-title">可读性与排斥度检测</h2>
+            <span class="panel-subtitle">WCAG 2.1 + 色彩舒适度模型</span>
+          </div>
+
+          <div class="ratio-hero">
+            <div class="ratio-number-wrap">
+              <span class="ratio-label">精确对比度比值</span>
+              <span class="ratio-value" id="contrast-ratio">—</span>
+            </div>
+            <div class="verdict-chip" id="overall-badge">检测中</div>
+          </div>
+
+          <div class="scale-wrap" aria-hidden="true">
+            <div class="scale-track">
+              <span class="scale-notch" style="left: 36.1%"></span>
+              <span class="scale-notch" style="left: 49.4%"></span>
+              <span class="scale-notch" style="left: 63.9%"></span>
+              <div class="scale-marker" id="scale-marker" style="left: 50%"></div>
+            </div>
+            <div class="scale-ticks">
+              <span style="left: 0%; transform: translateX(0)">1:1</span>
+              <span style="left: 36.1%">3:1</span>
+              <span style="left: 49.4%">4.5:1</span>
+              <span style="left: 63.9%">7:1</span>
+              <span style="left: 100%; transform: translateX(-100%)">21:1</span>
+            </div>
+          </div>
+
+          <div class="wcag-grid">
+            <div class="wcag-card">
+              <div class="wcag-card-title">小字号正文</div>
+              <div class="wcag-grade" id="wcag-normal">—</div>
+              <div class="wcag-req">AA ≥ 4.5 · AAA ≥ 7</div>
+            </div>
+            <div class="wcag-card">
+              <div class="wcag-card-title">大字号标题</div>
+              <div class="wcag-grade" id="wcag-large">—</div>
+              <div class="wcag-req">AA ≥ 3.0 · AAA ≥ 4.5</div>
+            </div>
+            <div class="wcag-card">
+              <div class="wcag-card-title">图标与边框</div>
+              <div class="wcag-grade" id="wcag-ui">—</div>
+              <div class="wcag-req">非文本 ≥ 3.0</div>
+            </div>
+          </div>
+
+          <div class="diagnosis-box">
+            <div class="diagnosis-head">
+              <span class="diagnosis-title" id="comfort-title">—</span>
+              <span class="diagnosis-score" id="comfort-score">舒适度 —/100</span>
+            </div>
+            <p class="diagnosis-summary" id="comfort-summary">—</p>
+            <div class="diagnosis-tags" id="metric-pills"></div>
+            <ul class="warning-list" id="warning-list" hidden></ul>
+          </div>
+        </section>
+
+        <!-- 3b. 一键优化建议 -->
+        <section class="panel" aria-label="一键优化建议">
+          <div class="panel-header">
+            <h2 class="panel-title">一键优化建议</h2>
+            <span class="panel-subtitle" id="suggestions-hint">点击色块直接应用</span>
+          </div>
+          <div class="suggestions-grid" id="suggestions-grid"></div>
+        </section>
+
+        <!-- 4. 色彩关系与色相环 -->
+        <section class="panel" aria-label="色彩关系与色相环">
+          <div class="panel-header">
+            <h2 class="panel-title">色彩关系与色相环</h2>
+            <span class="panel-subtitle">圆心 = 低饱和中性，外圈 = 高纯度色相</span>
+          </div>
+          <div class="harmony-layout">
+            <div class="wheel-wrap">
+              <svg id="hue-wheel" viewBox="0 0 200 200" role="img" aria-label="色相环图示">
+                <g id="wheel-segments"></g>
+                <g id="wheel-overlay"></g>
+              </svg>
+            </div>
+            <div class="harmony-info">
+              <div class="harmony-badge" id="harmony-name">—</div>
+              <div class="harmony-angle" id="harmony-angle">色相差 —°</div>
+              <p class="harmony-desc" id="harmony-desc">—</p>
+              <div class="wheel-legend">
+                <div class="legend-item">
+                  <span class="legend-marker" id="legend-bg-dot">底</span>
+                  <span id="legend-bg-text">底色 —</span>
+                </div>
+                <div class="legend-item">
+                  <span class="legend-marker legend-marker-accent" id="legend-accent-dot">点</span>
+                  <span id="legend-accent-text">点缀色 —</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* ============ 1. 色彩数学工具 ============ */
+
+      function clamp(val, min, max) {
+        return Math.min(max, Math.max(min, val));
+      }
+
+      function normalizeHex(raw) {
+        if (typeof raw !== "string") return null;
+        let s = raw.trim().replace(/^#/, "");
+        if (/^[0-9a-fA-F]{3}$/.test(s)) {
+          s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+        }
+        if (!/^[0-9a-fA-F]{6}$/.test(s)) return null;
+        return "#" + s.toUpperCase();
+      }
+
+      function hexToRgb(hex) {
+        const clean = hex.slice(1);
+        return {
+          r: parseInt(clean.slice(0, 2), 16),
+          g: parseInt(clean.slice(2, 4), 16),
+          b: parseInt(clean.slice(4, 6), 16)
+        };
+      }
+
+      function rgbToHex(r, g, b) {
+        const toHex = (n) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, "0").toUpperCase();
+        return "#" + toHex(r) + toHex(g) + toHex(b);
+      }
+
+      function rgbToHsl(r, g, b) {
+        const rn = r / 255;
+        const gn = g / 255;
+        const bn = b / 255;
+        const max = Math.max(rn, gn, bn);
+        const min = Math.min(rn, gn, bn);
+        const d = max - min;
+        let h = 0;
+        const l = (max + min) / 2;
+        const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+
+        if (d !== 0) {
+          if (max === rn) h = ((gn - bn) / d) % 6;
+          else if (max === gn) h = (bn - rn) / d + 2;
+          else h = (rn - gn) / d + 4;
+          h *= 60;
+          if (h < 0) h += 360;
+        }
+
+        return {
+          h: h,
+          s: s * 100,
+          l: l * 100,
+          chroma: d // 0..1 直观色度（避免近白/近黑被 HSL 的 S 误判为高饱和）
+        };
+      }
+
+      function hslToRgb(h, s, l) {
+        const hn = ((h % 360) + 360) % 360;
+        const sn = clamp(s, 0, 100) / 100;
+        const ln = clamp(l, 0, 100) / 100;
+        const c = (1 - Math.abs(2 * ln - 1)) * sn;
+        const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+        const m = ln - c / 2;
+        let rp = 0, gp = 0, bp = 0;
+
+        if (hn < 60) { rp = c; gp = x; }
+        else if (hn < 120) { rp = x; gp = c; }
+        else if (hn < 180) { gp = c; bp = x; }
+        else if (hn < 240) { gp = x; bp = c; }
+        else if (hn < 300) { rp = x; bp = c; }
+        else { rp = c; bp = x; }
+
+        return {
+          r: Math.round((rp + m) * 255),
+          g: Math.round((gp + m) * 255),
+          b: Math.round((bp + m) * 255)
+        };
+      }
+
+      function hslToHex(h, s, l) {
+        const rgb = hslToRgb(h, s, l);
+        return rgbToHex(rgb.r, rgb.g, rgb.b);
+      }
+
+      // WCAG 2.1 相对亮度
+      function getLuminance(r, g, b) {
+        const lin = (v) => {
+          const c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+      }
+
+      function getContrastRatio(l1, l2) {
+        const lighter = Math.max(l1, l2);
+        const darker = Math.min(l1, l2);
+        return (lighter + 0.05) / (darker + 0.05);
+      }
+
+      function getHueDiff(h1, h2) {
+        const d = Math.abs(h1 - h2) % 360;
+        return d > 180 ? 360 - d : d;
+      }
+
+      function isAchromatic(hsl) {
+        // 用真实 chroma 判断是否属于黑白灰无彩色
+        return hsl.chroma < 0.075 || hsl.l <= 4.5 || hsl.l >= 96;
+      }
+
+      function describeColor(hex) {
+        const rgb = hexToRgb(hex);
+        const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
+        const lum = getLuminance(rgb.r, rgb.g, rgb.b);
+        const neutral = isAchromatic(hsl);
+        return { hex, rgb, hsl, lum, neutral };
+      }
+
+      function colorDistanceSq(a, b) {
+        const dr = a.r - b.r;
+        const dg = a.g - b.g;
+        const db = a.b - b.b;
+        return dr * dr + dg * dg + db * db;
+      }
+
+      /* ============ 2. 色彩关系与和谐度/排斥度评估 ============ */
+
+      function classifyHarmony(bg, accent) {
+        if (bg.neutral && accent.neutral) {
+          return {
+            name: "无彩色搭配（黑白灰）",
+            angle: 0,
+            isNeutralPair: true,
+            desc: "底色和点缀色都接近无彩色，风格极为克制、理性、耐看，主要依靠明暗对比来建立层次。"
+          };
+        }
+        if (bg.neutral || accent.neutral) {
+          const chromaticName = bg.neutral ? "点缀色" : "底色";
+          return {
+            name: "中性搭配（无彩色 × 彩色）",
+            angle: null,
+            isNeutralPair: true,
+            desc: `另一方为低彩度中性色，因此${chromaticName}不会受到色相干扰，通常是最稳妥、耐看的界面配色结构。`
+          };
+        }
+
+        const d = Math.round(getHueDiff(bg.hsl.h, accent.hsl.h));
+        if (d <= 15) {
+          return {
+            name: "同类色（Monochromatic）",
+            angle: d,
+            isNeutralPair: false,
+            desc: "同一色系内深浅变化，统一感极强、柔和耐看。记得拉开明度差，避免文字和背景融在一起。"
+          };
+        }
+        if (d <= 55) {
+          return {
+            name: "邻近色（Analogous）",
+            angle: d,
+            isNeutralPair: false,
+            desc: "色相环上相邻的颜色，过渡自然、氛围协调，非常适合舒缓耐看的界面与插画风格。"
+          };
+        }
+        if (d <= 105) {
+          return {
+            name: "对比色（中差色）",
+            angle: d,
+            isNeutralPair: false,
+            desc: "冷暖或色相已有明显区分，既能保持活泼感又比正补色温和，常用于强调重点信息。"
+          };
+        }
+        if (d <= 135) {
+          return {
+            name: "三角色（Triadic）",
+            angle: d,
+            isNeutralPair: false,
+            desc: "接近色相环 120° 的三角关系，张力强且富有活力。建议一主一辅，并压低至少一方的饱和度。"
+          };
+        }
+        if (d <= 162) {
+          return {
+            name: "分裂互补色",
+            angle: d,
+            isNeutralPair: false,
+            desc: "避开了正互补的尖锐对抗，保留高辨识度同时更柔和耐看，是兼顾吸睛与舒适的常用组合。"
+          };
+        }
+        return {
+          name: "互补色（Complementary）",
+          angle: d,
+          isNeutralPair: false,
+          desc: "色相环正对的两极，视觉冲击力最强。最忌双方同时高饱和且亮度接近，压低底色或饱和度会立刻高级很多。"
+        };
+      }
+
+      function evaluatePair(bgHex, accentHex) {
+        const bg = describeColor(bgHex);
+        const accent = describeColor(accentHex);
+        const ratio = getContrastRatio(bg.lum, accent.lum);
+        const lumDiff = Math.abs(bg.lum - accent.lum);
+        const harmony = classifyHarmony(bg, accent);
+        const hueDiff = harmony.angle === null ? 0 : harmony.angle;
+        const bothChromatic = !bg.neutral && !accent.neutral;
+
+        // WCAG 评级
+        const normalGrade = ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : "不合格";
+        const largeGrade = ratio >= 4.5 ? "AAA" : ratio >= 3 ? "AA" : "不合格";
+        const uiGrade = ratio >= 3 ? "合格" : "偏弱";
+
+        // 排斥度 / 视觉舒适度检测
+        const warnings = [];
+        let harshness = 0; // 越高越刺眼/排斥
+
+        // 1. 高饱和 + 近补色 = 视觉震动（红绿、荧光黄紫等）
+        const minChroma = Math.min(bg.hsl.chroma, accent.hsl.chroma);
+        const maxChroma = Math.max(bg.hsl.chroma, accent.hsl.chroma);
+        const avgChroma = (bg.hsl.chroma + accent.hsl.chroma) / 2;
+
+        const bgMidVivid = bg.hsl.chroma >= 0.45 && bg.hsl.l >= 22 && bg.hsl.l <= 82;
+        const accMidVivid = accent.hsl.chroma >= 0.45 && accent.hsl.l >= 22 && accent.hsl.l <= 82;
+
+        // 识别红/绿或黄/紫这类最典型的视觉震动区间
+        const h1 = bg.hsl.h, h2 = accent.hsl.h;
+        const isRedGreen = bothChromatic && (
+          ((h1 <= 28 || h1 >= 332) && h2 >= 82 && h2 <= 165) ||
+          ((h2 <= 28 || h2 >= 332) && h1 >= 82 && h1 <= 165)
+        );
+        const isNeonYellowPurple = bothChromatic && (
+          (h1 >= 42 && h1 <= 78 && h2 >= 250 && h2 <= 318) ||
+          (h2 >= 42 && h2 <= 78 && h1 >= 250 && h1 <= 318)
+        );
+
+        let hasVibration = false;
+        let hasNeonClash = false;
+        let hasLowContrast = false;
+        let hasOverGlare = false;
+        let hasPureBW = false;
+
+        if (bothChromatic && bgMidVivid && accMidVivid && hueDiff >= 120) {
+          hasVibration = true;
+          harshness += 42;
+          if (lumDiff < 0.35) {
+            harshness += 20;
+            warnings.push("高饱和互补/近补色且亮度接近，人眼会产生明显的“视觉震动”与边缘重影，非常容易晃眼。");
+          } else {
+            warnings.push("底色与点缀色同时高饱和且色相跨度较大，虽然醒目但长时间阅读容易视觉疲劳。");
+          }
+          if (isRedGreen) {
+            harshness += 12;
+            warnings.push("属于经典的“红配绿”高对抗区间，同时对红绿色盲用户也较不友好。");
+          } else if (isNeonYellowPurple) {
+            harshness += 12;
+            warnings.push("亮黄配高饱和紫在屏幕上极易产生强烈荧光刺激感，建议大幅降低其中一方饱和度。");
+          }
+        } else if (bothChromatic && minChroma >= 0.42 && hueDiff >= 80 && lumDiff < 0.32) {
+          hasNeonClash = true;
+          harshness += 28;
+          warnings.push("两色饱和度都偏高且亮度差不足，色块之间互相抢戏，建议降低点缀色或底色纯度。");
+        }
+
+        // 2. 高纯度刺眼底色预警（大面积铺荧光色）
+        if (bg.hsl.chroma >= 0.68 && bg.hsl.l >= 38 && bg.hsl.l <= 80 && !hasVibration) {
+          hasOverGlare = true;
+          harshness += 20;
+          warnings.push("底色面积较大且纯度非常高（偏荧光感），大面积使用会比较刺眼，建议向浅灰/米白或深色收敛。");
+        }
+
+        // 3. 亮度差过小导致发糊 / 可读性差
+        if (ratio < 2.2 || lumDiff < 0.1) {
+          hasLowContrast = true;
+          harshness += 36;
+          warnings.push("亮度差过小，文字与背景几乎“糊在一起”，无法清晰辨识内容。");
+        } else if (ratio < 3.0) {
+          hasLowContrast = true;
+          harshness += 28;
+          warnings.push("对比度低于 3:1，不仅正文无法阅读，大标题和线条图标也会显得发虚。");
+        } else if (ratio < 4.5) {
+          harshness += 16;
+          warnings.push("对比度介于 3:1 ~ 4.5:1，适合大标题或粗图标，但不适合长段小字号正文。");
+        }
+
+        // 4. 双纯黑纯白微提示
+        if (ratio >= 20.4) {
+          hasPureBW = true;
+          warnings.push("属于接近纯黑配纯白的极限对比，清晰度满分，但在高亮屏幕下长阅读可微调成柔和炭灰与米白。");
+        }
+
+        // 综合舒适度分值 (0-100)
+        let comfortScore = 100 - harshness;
+        if (ratio >= 4.5 && !hasVibration && !hasNeonClash && !hasOverGlare) {
+          comfortScore = Math.max(comfortScore, ratio >= 7 ? 88 : 82);
+        }
+        if (hasPureBW) comfortScore = 90;
+        comfortScore = Math.round(clamp(comfortScore, 8, 98));
+
+        // 通俗中文结论
+        let title = "和谐耐看";
+        let summary = "对比度充足且色彩关系舒适，文字清晰、层次自然，适合直接用于界面或卡片。";
+        let badgeText = "推荐使用";
+        let badgeTone = "tone-good";
+
+        if (hasVibration && ratio < 4.5) {
+          title = "视觉震动且对比不足";
+          summary = "不仅刺眼晃眼，而且正文可读性不达标。强烈建议降低其中一方饱和度，并拉开明暗差距。";
+          badgeText = "明显排斥";
+          badgeTone = "tone-bad";
+        } else if (hasVibration) {
+          title = "醒目但刺眼，容易晃眼";
+          summary = "虽然对比度还算过关，但双方高饱和度互相打架，建议降低点缀色饱和度或柔化底色。";
+          badgeText = "刺眼预警";
+          badgeTone = "tone-bad";
+        } else if (ratio < 3.0) {
+          title = "对比度严重不足，容易发糊";
+          summary = "亮度太接近，无论是大标题还是小字都很难看清，不适合作为文字与背景的搭配。";
+          badgeText = "对比不合格";
+          badgeTone = "tone-bad";
+        } else if (hasNeonClash) {
+          title = "彩度冲突，不够耐看";
+          summary = "两个高彩度颜色同时抢夺视线，建议把底色收敛为低饱和深/浅色，让点缀色更突出。";
+          badgeText = "建议微调";
+          badgeTone = "tone-warn";
+        } else if (ratio < 4.5) {
+          title = "对比度偏低，不适合小字正文";
+          summary = "目前仅能满足大标题或图标边框需求；如果要放小号正文，需要进一步拉大明暗差距。";
+          badgeText = "仅限大字";
+          badgeTone = "tone-warn";
+        } else if (hasOverGlare) {
+          title = "清晰但底色略刺眼";
+          summary = "文字虽然看得清，但高纯度底色大面积铺开容易累眼，建议降低底色饱和度。";
+          badgeText = "底色偏艳";
+          badgeTone = "tone-warn";
+        } else if (hasPureBW) {
+          title = "极致清晰 · 略硬朗";
+          summary = "对比度达到极限，信息一目了然；如果想更柔和精致，可以稍微调柔黑白两端。";
+          badgeText = "AAA 极清";
+          badgeTone = "tone-good";
+        } else if (ratio >= 7) {
+          title = "和谐耐看 · 高对比";
+          summary = "大小字号均达到 WCAG AAA 级，没有刺眼排斥感，兼具质感与极佳阅读体验。";
+          badgeText = "AAA 和谐";
+          badgeTone = "tone-good";
+        } else {
+          title = "和谐舒适 · 可读良好";
+          summary = "正文与标题均达到 AA 级标准，视觉上轻松不抢戏，适合日常网页与应用界面。";
+          badgeText = "AA 和谐";
+          badgeTone = "tone-good";
+        }
+
+        const isProblematic = hasVibration || hasNeonClash || hasOverGlare || ratio < 4.5;
+
+        return {
+          bg,
+          accent,
+          ratio,
+          lumDiff,
+          hueDiff,
+          avgChroma,
+          normalGrade,
+          largeGrade,
+          uiGrade,
+          harmony,
+          comfortScore,
+          title,
+          summary,
+          badgeText,
+          badgeTone,
+          warnings,
+          isProblematic
+        };
+      }
+
+      /* ============ 3. 一键优化建议算法 ============ */
+
+      // 在保持色相/饱和度的前提下，二分寻找最接近原明度且满足目标对比度的明度
+      function adjustLightnessForContrast(h, s, startL, otherLum, targetRatio, preferDir) {
+        const testRatio = (l) => {
+          const rgb = hslToRgb(h, s, l);
+          return getContrastRatio(getLuminance(rgb.r, rgb.g, rgb.b), otherLum);
+        };
+
+        if (testRatio(startL) >= targetRatio) {
+          return { l: startL, ratio: testRatio(startL), hex: hslToHex(h, s, startL) };
+        }
+
+        const searchDir = (dir) => {
+          const end = dir > 0 ? 98 : 3;
+          if (testRatio(end) < targetRatio) return null;
+          let lo = dir > 0 ? startL : end;
+          let hi = dir > 0 ? end : startL;
+          for (let i = 0; i < 16; i++) {
+            const mid = (lo + hi) / 2;
+            const r = testRatio(mid);
+            if (dir > 0) {
+              if (r >= targetRatio) hi = mid;
+              else lo = mid;
+            } else {
+              if (r >= targetRatio) lo = mid;
+              else hi = mid;
+            }
+          }
+          const bestL = dir > 0 ? hi : lo;
+          return { l: bestL, ratio: testRatio(bestL), hex: hslToHex(h, s, bestL) };
+        };
+
+        const first = searchDir(preferDir);
+        const second = searchDir(-preferDir);
+        if (first && second) {
+          // 优先选偏离原始明度较小的方向，除非差不太多时遵从偏好
+          return Math.abs(first.l - startL) <= Math.abs(second.l - startL) + 12 ? first : second;
+        }
+        if (first) return first;
+        if (second) return second;
+
+        // 兜底：取对比度更高的极值
+        const rDark = testRatio(4);
+        const rLight = testRatio(97);
+        return rDark >= rLight
+          ? { l: 4, ratio: rDark, hex: hslToHex(h, s, 4) }
+          : { l: 97, ratio: rLight, hex: hslToHex(h, s, 97) };
+      }
+
+      function generateSuggestions(bgHex, accentHex, evalResult) {
+        const { bg, accent, isProblematic } = evalResult;
+        const candidates = [];
+
+        function pushCandidate(newBg, newAccent, label, desc) {
+          const b = normalizeHex(newBg);
+          const a = normalizeHex(newAccent);
+          if (!b || !a) return;
+          if (b === bgHex && a === accentHex) return;
+
+          const bRgb = hexToRgb(b);
+          const aRgb = hexToRgb(a);
+
+          // 避免推荐过于相似的重复方案
+          const tooClose = candidates.some((c) => {
+            const cb = hexToRgb(c.bg);
+            const ca = hexToRgb(c.accent);
+            return colorDistanceSq(bRgb, cb) < 900 && colorDistanceSq(aRgb, ca) < 900;
+          });
+          if (tooClose) return;
+
+          const ev = evaluatePair(b, a);
+          candidates.push({
+            bg: b,
+            accent: a,
+            label,
+            desc,
+            ratio: ev.ratio,
+            grade: ev.normalGrade,
+            score: ev.comfortScore
+          });
+        }
+
+        const bgIsLight = bg.lum >= 0.42;
+        const dirForAccent = bgIsLight ? -1 : 1;
+        const dirForBg = accent.lum >= 0.42 ? -1 : 1;
+
+        if (isProblematic) {
+          // 方案 1：保持底色，调整点缀色明度（+ 若高纯刺眼则压低饱和度）
+          const accS1 = bg.hsl.chroma > 0.35 ? Math.min(accent.hsl.s, 48) : clamp(accent.hsl.s, 18, 72);
+          const adj1 = adjustLightnessForContrast(accent.hsl.h, accS1, accent.hsl.l, bg.lum, 5.2, dirForAccent);
+          pushCandidate(
+            bgHex,
+            adj1.hex,
+            "保留底色 · 优化点缀",
+            "保持色相不变，自动调整点缀色明度与饱和度以达标"
+          );
+
+          // 方案 2：柔化底色，保留点缀色风貌（把底色压成浅米/深灰系）
+          const softBgS = Math.min(bg.hsl.s, bg.neutral ? bg.hsl.s : 18);
+          const softBgTargetL = bgIsLight ? 95 : 13;
+          const adjBg = adjustLightnessForContrast(bg.hsl.h, softBgS, softBgTargetL, accent.lum, 5.0, dirForBg);
+          pushCandidate(
+            adjBg.hex,
+            accentHex,
+            "柔化底色 · 衬托点缀",
+            "大幅收敛底色饱和度并拉开亮度，消除打架感"
+          );
+
+          // 方案 3：双向平衡耐看版（低饱和高级底色 + 舒适点缀色）
+          const calmBgS = bg.neutral ? bg.hsl.s : Math.min(bg.hsl.s, 22);
+          const calmBgL = bgIsLight ? 96 : 14;
+          const calmBgHex = hslToHex(bg.hsl.h, calmBgS, calmBgL);
+          const calmBgLum = describeColor(calmBgHex).lum;
+          const calmAccS = accent.neutral ? accent.hsl.s : clamp(accent.hsl.s * 0.72, 28, 66);
+          const calmAccL = bgIsLight ? 30 : 72;
+          const adjCalmAcc = adjustLightnessForContrast(accent.hsl.h, calmAccS, calmAccL, calmBgLum, 6.2, bgIsLight ? -1 : 1);
+          pushCandidate(
+            calmBgHex,
+            adjCalmAcc.hex,
+            "双色平衡 · 柔和耐看",
+            "同时柔化两色纯度并拉开明暗，达到更耐看的 AAA 趋势"
+          );
+
+          // 若不足 3 个，补一个极致清晰方案
+          if (candidates.length < 3) {
+            const ultraBg = bgIsLight ? "#F8FAFC" : "#0F172A";
+            const ultraLum = describeColor(ultraBg).lum;
+            const ultraAcc = adjustLightnessForContrast(accent.hsl.h, Math.min(accent.hsl.s, 68), bgIsLight ? 30 : 76, ultraLum, 7.2, bgIsLight ? -1 : 1);
+            pushCandidate(
+              ultraBg,
+              ultraAcc.hex,
+              "中性底色 · AAA 清晰",
+              "切换为中性底色，确保小字正文极易阅读"
+            );
+          }
+        } else {
+          // 当前组合已不错：提供 3 个进阶变体供探索
+          // 1. 更柔和莫兰迪版
+          const softBgS = bg.neutral ? bg.hsl.s : Math.max(8, bg.hsl.s * 0.65);
+          const softBgL = bgIsLight ? Math.min(95, bg.hsl.l + 2) : Math.max(12, bg.hsl.l + 2);
+          const softBgHex = hslToHex(bg.hsl.h, softBgS, softBgL);
+          const softAccS = accent.neutral ? accent.hsl.s : Math.min(accent.hsl.s * 0.62, 52);
+          const softAcc = adjustLightnessForContrast(
+            accent.hsl.h,
+            softAccS,
+            accent.hsl.l,
+            describeColor(softBgHex).lum,
+            4.8,
+            dirForAccent
+          );
+          pushCandidate(
+            softBgHex,
+            softAcc.hex,
+            "低饱和 · 柔和质感",
+            "保留色相并轻微降低彩度，观感更克制温柔"
+          );
+
+          // 2. 更高对比强化版
+          const sharpAcc = adjustLightnessForContrast(
+            accent.hsl.h,
+            accent.neutral ? accent.hsl.s : clamp(accent.hsl.s, 30, 75),
+            bgIsLight ? Math.max(16, accent.hsl.l - 12) : Math.min(88, accent.hsl.l + 12),
+            bg.lum,
+            Math.min(11, Math.max(7.2, evalResult.ratio + 2)),
+            dirForAccent
+          );
+          pushCandidate(
+            bgHex,
+            sharpAcc.hex,
+            "增强对比 · 更醒目",
+            "进一步拉开明暗差距，提升小字与户外可读性"
+          );
+
+          // 3. 翻转明暗主题（浅色 ⇄ 深色）
+          const flippedBgS = bg.neutral ? bg.hsl.s : clamp(bg.hsl.s, 14, 34);
+          const flippedBgL = bgIsLight ? 14 : 96;
+          const flippedBgHex = hslToHex(bg.hsl.h, flippedBgS, flippedBgL);
+          const flippedAcc = adjustLightnessForContrast(
+            accent.hsl.h,
+            accent.neutral ? accent.hsl.s : clamp(accent.hsl.s * 0.9, 32, 74),
+            bgIsLight ? 72 : 30,
+            describeColor(flippedBgHex).lum,
+            6.5,
+            bgIsLight ? 1 : -1
+          );
+          pushCandidate(
+            flippedBgHex,
+            flippedAcc.hex,
+            bgIsLight ? "深色模式变体" : "浅色模式变体",
+            "保留同组色相基因，一键预览反向明暗氛围"
+          );
+        }
+
+        // 确保至多 3 个且优先高质量建议
+        return candidates.slice(0, 3);
+      }
+
+      /* ============ 4. 随机和谐/高对比组合生成器 ============ */
+
+      function generateRandomPair() {
+        const templates = [
+          // 浅中性底 + 深色丰富点缀
+          () => {
+            const h1 = Math.random() * 360;
+            const offset = [0, 30, 145, 180, 210][Math.floor(Math.random() * 5)];
+            const h2 = (h1 + offset + (Math.random() * 18 - 9) + 360) % 360;
+            return {
+              bg: hslToHex(h1, 10 + Math.random() * 18, 94 + Math.random() * 4),
+              accent: hslToHex(h2, 48 + Math.random() * 30, 22 + Math.random() * 16)
+            };
+          },
+          // 深邃底色 + 明亮柔和点缀
+          () => {
+            const h1 = Math.random() * 360;
+            const offset = [15, 40, 125, 155, 180][Math.floor(Math.random() * 5)];
+            const h2 = (h1 + offset + (Math.random() * 20 - 10) + 360) % 360;
+            return {
+              bg: hslToHex(h1, 20 + Math.random() * 24, 9 + Math.random() * 9),
+              accent: hslToHex(h2, 55 + Math.random() * 30, 62 + Math.random() * 18)
+            };
+          },
+          // 柔和奶油/浅彩底 + 邻近/对比深点缀
+          () => {
+            const h1 = Math.random() * 360;
+            const offset = [25, 45, 140, 175][Math.floor(Math.random() * 4)];
+            const h2 = (h1 + offset + (Math.random() * 16 - 8) + 360) % 360;
+            return {
+              bg: hslToHex(h1, 20 + Math.random() * 22, 90 + Math.random() * 5),
+              accent: hslToHex(h2, 42 + Math.random() * 28, 22 + Math.random() * 14)
+            };
+          }
+        ];
+
+        for (let i = 0; i < 24; i++) {
+          const tpl = templates[Math.floor(Math.random() * templates.length)];
+          const pair = tpl();
+          const ev = evaluatePair(pair.bg, pair.accent);
+          if (ev.ratio >= 5.0 && !ev.isProblematic) {
+            return pair;
+          }
+        }
+        return { bg: "#0F172A", accent: "#38BDF8" };
+      }
+
+      /* ============ 5. 色相环 SVG 渲染 ============ */
+
+      const WHEEL_CX = 100;
+      const WHEEL_CY = 100;
+      const WHEEL_OUTER = 92;
+      const WHEEL_INNER = 64;
+      const DOT_MAX_R = 78;
+
+      function polar(cx, cy, r, deg) {
+        // 0° 位于正上方，顺时针旋转
+        const rad = (deg * Math.PI) / 180;
+        return {
+          x: cx + r * Math.sin(rad),
+          y: cy - r * Math.cos(rad)
+        };
+      }
+
+      function svgEl(tag, attrs) {
+        const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        for (const key in attrs) {
+          el.setAttribute(key, attrs[key]);
+        }
+        return el;
+      }
+
+      function buildWheelBase() {
+        const container = document.getElementById("wheel-segments");
+        const count = 90;
+        const step = 360 / count;
+
+        // 背景柔和中性圆盘（表现低饱和区）
+        container.appendChild(svgEl("circle", {
+          cx: WHEEL_CX,
+          cy: WHEEL_CY,
+          r: WHEEL_INNER,
+          fill: "#f3f4f6",
+          stroke: "#e5e7eb",
+          "stroke-width": 1
+        }));
+
+        // 同心饱和度参考圈
+        [24, 46].forEach((r) => {
+          container.appendChild(svgEl("circle", {
+            cx: WHEEL_CX,
+            cy: WHEEL_CY,
+            r: r,
+            fill: "none",
+            stroke: "#e5e7eb",
+            "stroke-width": 0.8,
+            "stroke-dasharray": "2 3"
+          }));
+        });
+
+        // 72/90 段无缝色相圆环
+        for (let i = 0; i < count; i++) {
+          const a0 = i * step - 0.35;
+          const a1 = (i + 1) * step + 0.35;
+          const hue = (i + 0.5) * step;
+
+          const p0 = polar(WHEEL_CX, WHEEL_CY, WHEEL_OUTER, a0);
+          const p1 = polar(WHEEL_CX, WHEEL_CY, WHEEL_OUTER, a1);
+          const p2 = polar(WHEEL_CX, WHEEL_CY, WHEEL_INNER, a1);
+          const p3 = polar(WHEEL_CX, WHEEL_CY, WHEEL_INNER, a0);
+
+          const d = [
+            `M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)}`,
+            `A ${WHEEL_OUTER} ${WHEEL_OUTER} 0 0 1 ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+            `L ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+            `A ${WHEEL_INNER} ${WHEEL_INNER} 0 0 0 ${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`,
+            "Z"
+          ].join(" ");
+
+          container.appendChild(svgEl("path", {
+            d,
+            fill: `hsl(${hue.toFixed(1)}, 88%, 54%)`
+          }));
+        }
+
+        // 外边框轻描边
+        container.appendChild(svgEl("circle", {
+          cx: WHEEL_CX,
+          cy: WHEEL_CY,
+          r: WHEEL_OUTER,
+          fill: "none",
+          stroke: "rgba(0,0,0,0.08)",
+          "stroke-width": 1
+        }));
+        container.appendChild(svgEl("circle", {
+          cx: WHEEL_CX,
+          cy: WHEEL_CY,
+          r: WHEEL_INNER,
+          fill: "none",
+          stroke: "rgba(255,255,255,0.65)",
+          "stroke-width": 1
+        }));
+      }
+
+      function updateWheelOverlay(evalResult) {
+        const overlay = document.getElementById("wheel-overlay");
+        overlay.innerHTML = "";
+        const { bg, accent, harmony } = evalResult;
+
+        // 半径按真实色度映射：无彩色靠近圆心，纯色贴近色相环中线
+        const getDotPos = (c) => {
+          if (c.neutral) {
+            const nr = Math.min(10, c.hsl.chroma * 140);
+            return polar(WHEEL_CX, WHEEL_CY, nr, c.hsl.h);
+          }
+          const t = clamp(c.hsl.chroma / 0.9, 0.14, 1);
+          const r = 18 + t * (DOT_MAX_R - 18);
+          return polar(WHEEL_CX, WHEEL_CY, r, c.hsl.h);
+        };
+
+        const pBg = getDotPos(bg);
+        const pAcc = getDotPos(accent);
+
+        // 两色均为有彩色时，画出中心夹角射线和角度弧
+        if (!harmony.isNeutralPair) {
+          const rLineBg = polar(WHEEL_CX, WHEEL_CY, WHEEL_INNER - 2, bg.hsl.h);
+          const rLineAcc = polar(WHEEL_CX, WHEEL_CY, WHEEL_INNER - 2, accent.hsl.h);
+
+          overlay.appendChild(svgEl("line", {
+            x1: WHEEL_CX, y1: WHEEL_CY, x2: rLineBg.x.toFixed(1), y2: rLineBg.y.toFixed(1),
+            stroke: "#6b7280", "stroke-width": 1.2, "stroke-dasharray": "3 3", opacity: 0.7
+          }));
+          overlay.appendChild(svgEl("line", {
+            x1: WHEEL_CX, y1: WHEEL_CY, x2: rLineAcc.x.toFixed(1), y2: rLineAcc.y.toFixed(1),
+            stroke: "#374151", "stroke-width": 1.4, "stroke-dasharray": "3 3", opacity: 0.8
+          }));
+
+          // 最短夹角圆弧
+          const arcR = 26;
+          const h1 = ((bg.hsl.h % 360) + 360) % 360;
+          const h2 = ((accent.hsl.h % 360) + 360) % 360;
+          let diff = (h2 - h1 + 360) % 360;
+          let start = h1, end = h2;
+          if (diff > 180) {
+            diff = 360 - diff;
+            start = h2;
+            end = h1;
+          }
+          if (diff >= 4) {
+            const ap0 = polar(WHEEL_CX, WHEEL_CY, arcR, start);
+            const ap1 = polar(WHEEL_CX, WHEEL_CY, arcR, end);
+            overlay.appendChild(svgEl("path", {
+              d: `M ${ap0.x.toFixed(1)} ${ap0.y.toFixed(1)} A ${arcR} ${arcR} 0 0 1 ${ap1.x.toFixed(1)} ${ap1.y.toFixed(1)}`,
+              fill: "none",
+              stroke: "#111827",
+              "stroke-width": 1.8,
+              "stroke-linecap": "round"
+            }));
+          }
+
+          // 连接两个实色圆点的细线
+          overlay.appendChild(svgEl("line", {
+            x1: pBg.x.toFixed(1), y1: pBg.y.toFixed(1),
+            x2: pAcc.x.toFixed(1), y2: pAcc.y.toFixed(1),
+            stroke: "rgba(17,24,39,0.55)",
+            "stroke-width": 1.6
+          }));
+        } else {
+          // 中性搭配：虚线连接两点
+          overlay.appendChild(svgEl("line", {
+            x1: pBg.x.toFixed(1), y1: pBg.y.toFixed(1),
+            x2: pAcc.x.toFixed(1), y2: pAcc.y.toFixed(1),
+            stroke: "#9ca3af",
+            "stroke-width": 1.2,
+            "stroke-dasharray": "3 3"
+          }));
+        }
+
+        // 若两点距离极近，略微错开显示，避免完全遮盖
+        let drawBg = { x: pBg.x, y: pBg.y };
+        let drawAcc = { x: pAcc.x, y: pAcc.y };
+        const dx = pAcc.x - pBg.x;
+        const dy = pAcc.y - pBg.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 22) {
+          const offset = 11.5;
+          drawBg = { x: clamp(pBg.x - offset, 13, 187), y: clamp(pBg.y, 13, 187) };
+          drawAcc = { x: clamp(pAcc.x + offset, 13, 187), y: clamp(pAcc.y, 13, 187) };
+        }
+
+        const drawDot = (pt, colorObj, labelText) => {
+          const g = svgEl("g", {});
+          // 外投影圈
+          g.appendChild(svgEl("circle", {
+            cx: pt.x.toFixed(1),
+            cy: pt.y.toFixed(1),
+            r: 11.5,
+            fill: "#111827",
+            opacity: 0.25
+          }));
+          g.appendChild(svgEl("circle", {
+            cx: pt.x.toFixed(1),
+            cy: pt.y.toFixed(1),
+            r: 10.5,
+            fill: colorObj.hex,
+            stroke: "#ffffff",
+            "stroke-width": 2.4
+          }));
+          const txt = svgEl("text", {
+            x: pt.x.toFixed(1),
+            y: (pt.y + 3.2).toFixed(1),
+            "text-anchor": "middle",
+            "font-size": 9,
+            "font-weight": 700,
+            fill: colorObj.lum > 0.45 ? "#111827" : "#FFFFFF",
+            "font-family": "-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif"
+          });
+          txt.textContent = labelText;
+          g.appendChild(txt);
+          overlay.appendChild(g);
+        };
+
+        drawDot(drawBg, bg, "底");
+        drawDot(drawAcc, accent, "点");
+      }
+
+      /* ============ 6. UI 绑定与实时渲染 ============ */
+
+      const els = {
+        bgPicker: document.getElementById("bg-picker"),
+        bgHex: document.getElementById("bg-hex"),
+        bgGroup: document.getElementById("bg-group"),
+        bgMeta: document.getElementById("bg-meta"),
+        accentPicker: document.getElementById("accent-picker"),
+        accentHex: document.getElementById("accent-hex"),
+        accentGroup: document.getElementById("accent-group"),
+        accentMeta: document.getElementById("accent-meta"),
+        swapBtn: document.getElementById("swap-btn"),
+        randomBtn: document.getElementById("random-btn"),
+        contrastRatio: document.getElementById("contrast-ratio"),
+        overallBadge: document.getElementById("overall-badge"),
+        scaleMarker: document.getElementById("scale-marker"),
+        wcagNormal: document.getElementById("wcag-normal"),
+        wcagLarge: document.getElementById("wcag-large"),
+        wcagUi: document.getElementById("wcag-ui"),
+        comfortTitle: document.getElementById("comfort-title"),
+        comfortScore: document.getElementById("comfort-score"),
+        comfortSummary: document.getElementById("comfort-summary"),
+        metricPills: document.getElementById("metric-pills"),
+        warningList: document.getElementById("warning-list"),
+        suggestionsHint: document.getElementById("suggestions-hint"),
+        suggestionsGrid: document.getElementById("suggestions-grid"),
+        harmonyName: document.getElementById("harmony-name"),
+        harmonyAngle: document.getElementById("harmony-angle"),
+        harmonyDesc: document.getElementById("harmony-desc"),
+        legendBgDot: document.getElementById("legend-bg-dot"),
+        legendBgText: document.getElementById("legend-bg-text"),
+        legendAccentDot: document.getElementById("legend-accent-dot"),
+        legendAccentText: document.getElementById("legend-accent-text"),
+        toast: document.getElementById("toast")
+      };
+
+      const state = {
+        bg: "#1E293B",
+        accent: "#F59E0B"
+      };
+
+      let toastTimer = null;
+      function showToast(msg) {
+        els.toast.textContent = msg;
+        els.toast.classList.add("is-visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          els.toast.classList.remove("is-visible");
+        }, 1800);
+      }
+
+      function applyGradeBadge(el, grade) {
+        el.textContent = grade;
+        el.classList.remove("pass-aaa", "pass-aa", "fail");
+        if (grade === "AAA") el.classList.add("pass-aaa");
+        else if (grade === "AA" || grade === "合格") el.classList.add("pass-aa");
+        else el.classList.add("fail");
+      }
+
+      function formatHslShort(color) {
+        const h = Math.round(color.hsl.h);
+        const s = Math.round(color.hsl.s);
+        const l = Math.round(color.hsl.l);
+        const c = Math.round(color.hsl.chroma * 100);
+        return color.neutral
+          ? `中性 · 亮度 ${l}%`
+          : `H${h}° S${s}% L${l}% (彩度${c}%)`;
+      }
+
+      function render() {
+        // 更新 CSS 变量驱动真实场景预览区
+        const root = document.documentElement.style;
+        root.setProperty("--pair-bg", state.bg);
+        root.setProperty("--pair-accent", state.accent);
+
+        // 同步拾色器（手动输入时不强制打断输入中的文本框，仅在外部更新或合法同步时刷新）
+        els.bgPicker.value = state.bg.toLowerCase();
+        els.accentPicker.value = state.accent.toLowerCase();
+
+        const ev = evaluatePair(state.bg, state.accent);
+
+        els.bgMeta.textContent = formatHslShort(ev.bg);
+        els.accentMeta.textContent = formatHslShort(ev.accent);
+
+        // 对比度显示与标尺
+        els.contrastRatio.textContent = ev.ratio.toFixed(2) + ":1";
+        els.overallBadge.textContent = ev.badgeText;
+        els.overallBadge.className = "verdict-chip " + ev.badgeTone;
+
+        // 非线性对数刻度 mapping: 1 -> 0%, 3 -> 25%, 4.5 -> 44%, 7 -> 65%, 21 -> 100%
+        const pct = clamp(
+          (Math.log(ev.ratio) / Math.log(21)) * 100,
+          0,
+          100
+        );
+        els.scaleMarker.style.left = pct.toFixed(1) + "%";
+
+        applyGradeBadge(els.wcagNormal, ev.normalGrade);
+        applyGradeBadge(els.wcagLarge, ev.largeGrade);
+        applyGradeBadge(els.wcagUi, ev.uiGrade);
+
+        // 舒适度诊断
+        els.comfortTitle.textContent = ev.title;
+        els.comfortScore.textContent = `舒适度 ${ev.comfortScore}/100`;
+        els.comfortSummary.textContent = ev.summary;
+
+        els.metricPills.innerHTML = "";
+        const pills = [
+          `亮度差 ${(ev.lumDiff * 100).toFixed(0)}%`,
+          `底色彩度 ${(ev.bg.hsl.chroma * 100).toFixed(0)}%`,
+          `点缀彩度 ${(ev.accent.hsl.chroma * 100).toFixed(0)}%`,
+          ev.harmony.isNeutralPair ? "含中性色" : `色相差 ${ev.hueDiff}°`
+        ];
+        pills.forEach((text) => {
+          const span = document.createElement("span");
+          span.className = "metric-pill";
+          span.textContent = text;
+          els.metricPills.appendChild(span);
+        });
+
+        if (ev.warnings.length > 0) {
+          els.warningList.hidden = false;
+          els.warningList.innerHTML = "";
+          ev.warnings.forEach((w) => {
+            const li = document.createElement("li");
+            li.textContent = w;
+            els.warningList.appendChild(li);
+          });
+        } else {
+          els.warningList.hidden = true;
+          els.warningList.innerHTML = "";
+        }
+
+        // 一键优化建议
+        const suggestions = generateSuggestions(state.bg, state.accent, ev);
+        els.suggestionsHint.textContent = ev.isProblematic
+          ? "检测到可优化项，点击色块一键修复"
+          : "当前搭配不错，点击可切换微调变体";
+
+        els.suggestionsGrid.innerHTML = "";
+        suggestions.forEach((item) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "suggestion-card";
+          btn.title = `点击应用 ${item.bg} + ${item.accent}`;
+
+          const swatch = document.createElement("div");
+          swatch.className = "suggestion-swatch";
+          swatch.style.backgroundColor = item.bg;
+          swatch.style.color = item.accent;
+
+          const aa = document.createElement("span");
+          aa.className = "suggestion-aa";
+          aa.textContent = "Aa";
+
+          const dot = document.createElement("span");
+          dot.className = "suggestion-dot";
+          dot.style.backgroundColor = item.accent;
+
+          swatch.appendChild(aa);
+          swatch.appendChild(dot);
+
+          const label = document.createElement("div");
+          label.className = "suggestion-label";
+          label.textContent = item.label;
+
+          const meta = document.createElement("div");
+          meta.className = "suggestion-meta";
+          meta.innerHTML = `<span>${item.ratio.toFixed(2)}:1 · ${item.grade}</span><span>${item.bg} / ${item.accent}</span>`;
+
+          const desc = document.createElement("div");
+          desc.className = "suggestion-desc";
+          desc.textContent = item.desc;
+
+          btn.appendChild(swatch);
+          btn.appendChild(label);
+          btn.appendChild(meta);
+          btn.appendChild(desc);
+
+          btn.addEventListener("click", () => {
+            setPair(item.bg, item.accent, `已应用：${item.label}`);
+          });
+
+          els.suggestionsGrid.appendChild(btn);
+        });
+
+        // 色彩关系 & SVG 色相环
+        els.harmonyName.textContent = ev.harmony.name;
+        els.harmonyAngle.textContent = ev.harmony.angle === null
+          ? "中性搭配（无显著色相夹角）"
+          : `色相夹角：${ev.harmony.angle}°`;
+        els.harmonyDesc.textContent = ev.harmony.desc;
+
+        els.legendBgDot.style.backgroundColor = ev.bg.hex;
+        els.legendBgDot.style.color = ev.bg.lum > 0.45 ? "#111827" : "#FFFFFF";
+        els.legendBgText.textContent = `底色 ${ev.bg.hex}${ev.bg.neutral ? "（中性）" : `（${Math.round(ev.bg.hsl.h)}°）`}`;
+
+        els.legendAccentDot.style.backgroundColor = ev.accent.hex;
+        els.legendAccentDot.style.color = ev.accent.lum > 0.45 ? "#111827" : "#FFFFFF";
+        els.legendAccentText.textContent = `点缀色 ${ev.accent.hex}${ev.accent.neutral ? "（中性）" : `（${Math.round(ev.accent.hsl.h)}°）`}`;
+
+        updateWheelOverlay(ev);
+      }
+
+      function setPair(bgHex, accentHex, toastMessage) {
+        state.bg = bgHex;
+        state.accent = accentHex;
+        els.bgHex.value = bgHex;
+        els.accentHex.value = accentHex;
+        els.bgGroup.classList.remove("is-invalid");
+        els.accentGroup.classList.remove("is-invalid");
+        render();
+        if (toastMessage) showToast(toastMessage);
+      }
+
+      // 事件监听：拾色器
+      els.bgPicker.addEventListener("input", (e) => {
+        const val = normalizeHex(e.target.value);
+        if (val) {
+          state.bg = val;
+          els.bgHex.value = val;
+          els.bgGroup.classList.remove("is-invalid");
+          render();
+        }
+      });
+
+      els.accentPicker.addEventListener("input", (e) => {
+        const val = normalizeHex(e.target.value);
+        if (val) {
+          state.accent = val;
+          els.accentHex.value = val;
+          els.accentGroup.classList.remove("is-invalid");
+          render();
+        }
+      });
+
+      // 事件监听：手动输入 HEX
+      function bindHexInput(inputEl, groupEl, key) {
+        inputEl.addEventListener("input", () => {
+          const val = normalizeHex(inputEl.value);
+          if (val) {
+            groupEl.classList.remove("is-invalid");
+            state[key] = val;
+            render();
+          } else {
+            groupEl.classList.add("is-invalid");
+          }
+        });
+
+        inputEl.addEventListener("blur", () => {
+          const val = normalizeHex(inputEl.value);
+          if (val) {
+            state[key] = val;
+            inputEl.value = val;
+          } else {
+            inputEl.value = state[key];
+          }
+          groupEl.classList.remove("is-invalid");
+          render();
+        });
+
+        inputEl.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") inputEl.blur();
+        });
+      }
+
+      bindHexInput(els.bgHex, els.bgGroup, "bg");
+      bindHexInput(els.accentHex, els.accentGroup, "accent");
+
+      // 一键互换
+      els.swapBtn.addEventListener("click", () => {
+        setPair(state.accent, state.bg, "已互换底色与点缀色");
+      });
+
+      // 随机和谐/高对比组合
+      els.randomBtn.addEventListener("click", () => {
+        const pair = generateRandomPair();
+        setPair(pair.bg, pair.accent, "已生成一组和谐高对比配色");
+      });
+
+      // 快速体验预设
+      document.querySelectorAll(".preset-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          const bg = normalizeHex(chip.dataset.bg);
+          const acc = normalizeHex(chip.dataset.accent);
+          if (bg && acc) {
+            setPair(bg, acc, `已加载示例：${chip.textContent.trim()}`);
+          }
+        });
+      });
+
+      // 初始化
+      buildWheelBase();
+      render();
+    })();
+  </script>
+</body>
+</html>
